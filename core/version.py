@@ -10,7 +10,8 @@ Bump it in the same commit as the feature, then tag the release with the same nu
 """
 
 # v15.0 = 220-track ceiling + 3-digit list numbers; v15.1 = NTSC play-loc persistence;
-# v16.0 = play-loc persistence on both PAL discs too (full three-disc parity).
-__version__ = "16.0"
+# v16.0 = play-loc persistence on both PAL discs too (full three-disc parity);
+# v16.1 = the first menu open after a reboot now shows the restored settings.
+__version__ = "16.1"
 
 APP_NAME = "Burnout 3: Takedown — Custom Music Injector"

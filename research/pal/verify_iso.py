@@ -43,6 +43,9 @@ def verify(iso_path, expect_n):
     if not p:
         print("  (this profile has no play-loc block)")
     else:
+        def jtarget(va):
+            ww = w(va)
+            return (va & 0xF0000000) | ((ww & 0x3FFFFFF) << 2)
         PLOC = pi.CAVE + (pi.PLOC_CAVE_OFF_BIG if expect_n > 176 else pi.PLOC_CAVE_OFF)
         # 3) every accessor now builds the cave-resident array
         for lui, lo in p["formB"]:
@@ -64,13 +67,20 @@ def verify(iso_path, expect_n):
         # 6) nav row-count hardcoded to N
         for va in p["navcount"]:
             chk(mips.op(w(va)) == 9 and mips.simm(w(va)) == expect_n, f"nav count 0x{va:X} = li {expect_n}")
-        # 7) hooks jump into the cave stubs, and each stub tail-jumps back correctly
-        def jtarget(va):
-            ww = w(va)
-            return (va & 0xF0000000) | ((ww & 0x3FFFFFF) << 2)
         ms = pi.CAVE + pi.METASYNC_CAVE_OFF
         chk(mips.op(w(p["load_sync_hook"])) == 3 and jtarget(p["load_sync_hook"]) == ms,
             f"load-sync hook 0x{p['load_sync_hook']:X} -> jal stub 0x{ms:X}")
+        # the menu-enter sync: hook replaced by `j stub`, stub returns to hook+8 restoring the sp adjust
+        mh = p.get("menu_enter_hook")
+        if mh:
+            ms2 = pi.CAVE + pi.MENUSYNC_CAVE_OFF
+            chk(mips.op(w(mh)) == 2 and jtarget(mh) == ms2,
+                f"menu-enter hook 0x{mh:X} -> j stub 0x{ms2:X}")
+            last = next((ms2 + k * 4 for k in range(40) if mips.op(w(ms2 + k * 4)) == 2), None)
+            chk(last is not None and jtarget(last) == p["menu_enter_tail"],
+                f"menu-enter stub tail-jumps to 0x{p['menu_enter_tail']:X}")
+            chk(last is not None and w(last + 4) == p["menu_enter_orig"],
+                f"menu-enter stub restores the replaced instruction ({p['menu_enter_orig']:08X})")
         if expect_n > 44:
             sser, sdes = pi.CAVE + pi.SERSTUB_CAVE_OFF, pi.CAVE + pi.DESSTUB_CAVE_OFF
             chk(mips.op(w(p["save_ser_hook"])) == 2 and jtarget(p["save_ser_hook"]) == sser,

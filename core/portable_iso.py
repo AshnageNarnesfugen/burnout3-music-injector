@@ -88,6 +88,13 @@ METASYNC_CAVE_OFF = 0x3200 # >44: after the profile load, re-sync each cave meta
 # assumption: research/pal/derive_save.py reads each disc's own layout out of the code and all three agree.
 SERSTUB_CAVE_OFF = 0x3400  # serialize hook stub: pack cave PLOC[44..N-1] -> savebuf slot-reserved window
 DESSTUB_CAVE_OFF = 0x3500  # deserialize hook stub: unpack it back into cave PLOC[44..N-1]
+MENUSYNC_CAVE_OFF = 0x3600 # >44: same sync loop, run when the EA Trax menu is ENTERED. The cave metadata is
+                           # the menu's working copy and PLOC is the committed state: the game only ever
+                           # refreshes the copy when the menu is LEFT (confirm writes PLOC<-copy, cancel writes
+                           # copy<-PLOC), so after a reboot the first open rendered the BAKED copy (every track
+                           # "all") even though the restored PLOC was correct — and merely leaving and
+                           # re-entering fixed it. Syncing on entry too makes the first open correct; it is a
+                           # no-op after any normal exit.
 SAVE_EXTRAS_MAGIC_OFF = 0xE664  # savebuf offset of the 4-byte version marker (slot0 reserved window)
 SAVE_EXTRAS_DATA_OFF  = 0xE668  # savebuf offset of the 88 packed bytes (ofs 728..816, inside 721..896)
 SAVE_EXTRAS_MAGIC = 0xB3B3B3B3
@@ -136,6 +143,8 @@ DISC_PROFILES = {
             "save_des_hook": 0x421914, "save_des_tail": 0x42191C, "save_des_orig": 0x904A002C,  # lbu t2,44(v0)
             # the register holding the save buffer at each hook (serialize s3, deserialize s2). The
             # serialize one is cross-checked against save_ser_orig's rs field at patch time.
+            # EA Trax screen enter (its prologue `addiu sp,sp,-64`) — see MENUSYNC_CAVE_OFF
+            "menu_enter_hook": 0x431D80, "menu_enter_tail": 0x431D88, "menu_enter_orig": 0x27BDFFC0,
             "save_buf_regs": (19, 18), "formA_delta": 0x7000,
         },
         # >99 track-number display fix: the list renderer's jal to the int->UTF16 converter, the converter,
@@ -161,6 +170,8 @@ DISC_PROFILES = {
             "load_sync_hook": 0x421454, "load_sync_tail": 0x21B4E0,
             "save_ser_hook": 0x4220EC, "save_ser_tail": 0x4220F0, "save_ser_orig": 0x2665001C,
             "save_des_hook": 0x421D34, "save_des_tail": 0x421D38, "save_des_orig": 0x904A002C,
+            # EA Trax screen enter (its prologue `addiu sp,sp,-64`) — see MENUSYNC_CAVE_OFF
+            "menu_enter_hook": 0x4321F0, "menu_enter_tail": 0x4321F8, "menu_enter_orig": 0x27BDFFC0,
             "save_buf_regs": (19, 18), "formA_delta": 0x7000,
         },
         # >99 number fix (row=s2, widget=s3 on PAL). Sites re-verified against the ELF in v16.0
@@ -187,6 +198,8 @@ DISC_PROFILES = {
             "load_sync_hook": 0x421444, "load_sync_tail": 0x21B4D0,
             "save_ser_hook": 0x4220DC, "save_ser_tail": 0x4220E0, "save_ser_orig": 0x2665001C,
             "save_des_hook": 0x421D24, "save_des_tail": 0x421D28, "save_des_orig": 0x904A002C,
+            # EA Trax screen enter (its prologue `addiu sp,sp,-64`) — see MENUSYNC_CAVE_OFF
+            "menu_enter_hook": 0x4321E0, "menu_enter_tail": 0x4321E8, "menu_enter_orig": 0x27BDFFC0,
             "save_buf_regs": (19, 18), "formA_delta": 0x7000,
         },
         # >99 number fix (row=s2, widget=s3 on PAL). Sites re-verified against the ELF in v16.0
@@ -252,6 +265,35 @@ def add_dir_record(buf, dir_path, fname_ver, file_lba, file_size, log=print):
     struct.pack_into("<I", buf, drec + 10, newsize); struct.pack_into(">I", buf, drec + 14, newsize)
     struct.pack_into("<I", buf, base + 10, newsize); struct.pack_into(">I", buf, base + 14, newsize)
     log(f"  + /{dir_path.strip('/')}/{fname_ver} @LBA{file_lba} ({file_size}B), sorted pos {ins+2}/{len(ordered)}; dir {dsize}->{newsize}")
+
+def _metasync_words(ploc, metaw5, n, tail, delay_word=0x00000000):
+    """The cave stub that copies the committed play-locs into the menu's working copy:
+    `for i in 0..n-1: meta[i].w5 = (meta[i].w5 & ~0xF) | PLOC[i]`, then `j tail` with `delay_word`
+    in the delay slot (the caller uses that to restore whatever instruction the hook replaced).
+    Touches only at/t0/t1/t2/t4/t5 — all caller-saved, so no hook site needs to spill anything."""
+    Z, AT, T0, T1, T2, T4, T5 = 0, 1, 8, 9, 10, 12, 13
+    def _hi(a): return (a + 0x8000) >> 16
+    return [
+        0x24000000 | (Z<<21)  | (T0<<16) | (n & 0xFFFF),          # addiu t0,zero,N     (loop count)
+        0x3C000000 | (T1<<16) | (_hi(ploc) & 0xFFFF),             # lui   t1,hi(PLOC)
+        0x24000000 | (T1<<21) | (T1<<16) | (ploc & 0xFFFF),       # addiu t1,t1,lo      (t1=&PLOC[0])
+        0x3C000000 | (T2<<16) | (_hi(metaw5) & 0xFFFF),           # lui   t2,hi(metaw5)
+        0x24000000 | (T2<<21) | (T2<<16) | (metaw5 & 0xFFFF),     # addiu t2,t2,lo      (t2=&meta[0].w5)
+        0x24000000 | (Z<<21)  | (AT<<16) | 0xFFF0,                # addiu at,zero,-16   (mask ~0xF)
+        0x90000000 | (T1<<21) | (T4<<16),                         # lbu   t4,0(t1)      loop: PLOC[i]
+        0x8C000000 | (T2<<21) | (T5<<16),                         # lw    t5,0(t2)      meta.w5
+        0x30000000 | (T4<<21) | (T4<<16) | 0x000F,                # andi  t4,t4,0xF
+        (T5<<21) | (AT<<16) | (T5<<11) | 0x24,                    # and   t5,t5,at
+        (T5<<21) | (T4<<16) | (T5<<11) | 0x25,                    # or    t5,t5,t4
+        0xAC000000 | (T2<<21) | (T5<<16),                         # sw    t5,0(t2)
+        0x24000000 | (T0<<21) | (T0<<16) | 0xFFFF,                # addiu t0,t0,-1
+        0x24000000 | (T1<<21) | (T1<<16) | 1,                     # addiu t1,t1,1
+        0x14000000 | (T0<<21) | (Z<<16)  | 0xFFF7,                # bne   t0,zero,loop  (-9)
+        0x24000000 | (T2<<21) | (T2<<16) | 24,                    # addiu t2,t2,24      (delay slot)
+        0x08000000 | ((tail >> 2) & 0x3FFFFFF),                   # j     tail
+        delay_word,                                               # (delay slot)
+    ]
+
 
 def _hook_words(digits_va):
     """The 9 digit-hook instructions, with the digit-table address baked into words 6,7 (lui at,hi; addiu at,lo)."""
@@ -479,32 +521,25 @@ def build_portable_iso(clean_iso, out_iso, slots, log=print, progress=None, cave
             hook = p.get("load_sync_hook")
             if hook:
                 stub = CAVE + METASYNC_CAVE_OFF; tail = p["load_sync_tail"]; metaw5 = CAVE + 20
-                Z, AT, T0, T1, T2, T4, T5 = 0, 1, 8, 9, 10, 12, 13
-                def _hi(a): return (a + 0x8000) >> 16
-                words = [
-                    0x24000000 | (Z<<21)  | (T0<<16) | (N & 0xFFFF),         # addiu t0,zero,N     (loop count)
-                    0x3C000000 | (T1<<16) | (_hi(PLOC) & 0xFFFF),            # lui   t1,hi(PLOC)
-                    0x24000000 | (T1<<21) | (T1<<16) | (PLOC & 0xFFFF),      # addiu t1,t1,lo      (t1=&PLOC[0])
-                    0x3C000000 | (T2<<16) | (_hi(metaw5) & 0xFFFF),          # lui   t2,hi(metaw5)
-                    0x24000000 | (T2<<21) | (T2<<16) | (metaw5 & 0xFFFF),    # addiu t2,t2,lo      (t2=&meta[0].w5)
-                    0x24000000 | (Z<<21)  | (AT<<16) | 0xFFF0,               # addiu at,zero,-16   (mask ~0xF)
-                    0x90000000 | (T1<<21) | (T4<<16),                        # lbu   t4,0(t1)      loop: PLOC[i]
-                    0x8C000000 | (T2<<21) | (T5<<16),                        # lw    t5,0(t2)      meta.w5
-                    0x30000000 | (T4<<21) | (T4<<16) | 0x000F,               # andi  t4,t4,0xF
-                    (T5<<21) | (AT<<16) | (T5<<11) | 0x24,                   # and   t5,t5,at
-                    (T5<<21) | (T4<<16) | (T5<<11) | 0x25,                   # or    t5,t5,t4
-                    0xAC000000 | (T2<<21) | (T5<<16),                        # sw    t5,0(t2)
-                    0x24000000 | (T0<<21) | (T0<<16) | 0xFFFF,               # addiu t0,t0,-1
-                    0x24000000 | (T1<<21) | (T1<<16) | 1,                    # addiu t1,t1,1
-                    0x14000000 | (T0<<21) | (Z<<16)  | 0xFFF7,               # bne   t0,zero,loop  (-9)
-                    0x24000000 | (T2<<21) | (T2<<16) | 24,                   # addiu t2,t2,24      (delay slot)
-                    0x08000000 | ((tail >> 2) & 0x3FFFFFF),                  # j     0x21B4E0      (tail, a0 intact)
-                    0x00000000,                                             # nop
-                ]
+                words = _metasync_words(PLOC, metaw5, N, tail)
                 for k, wv in enumerate(words): _patchw(stub + k * 4, wv)
                 orig = _getw(hook)
                 assert orig == (0x0C000000 | ((tail >> 2) & 0x3FFFFFF)), f"load hook 0x{hook:X}: {orig:08X}"
                 _patchw(hook, 0x0C000000 | ((stub >> 2) & 0x3FFFFFF))        # jal STUB (was jal tail)
+            # FIRST-OPEN FIX: run the same sync when the EA Trax screen is ENTERED, so the very first open
+            # after a reboot shows the restored settings instead of the baked "all" copy. The hook replaces
+            # the entry's `addiu sp,sp,-64`; the instruction after it runs as the j's delay slot (harmless,
+            # it was going to run anyway) and the stub returns to hook+8 with the sp adjust in ITS delay
+            # slot, so the prologue ends up doing the same work in the same order.
+            mhook = p.get("menu_enter_hook")
+            if mhook:
+                mstub = CAVE + MENUSYNC_CAVE_OFF
+                morig = _getw(mhook)
+                assert morig == p["menu_enter_orig"], \
+                    f"menu-enter hook 0x{mhook:X}: {morig:08X} != {p['menu_enter_orig']:08X}"
+                for k, wv in enumerate(_metasync_words(PLOC, CAVE + 20, N, p["menu_enter_tail"], morig)):
+                    _patchw(mstub + k * 4, wv)
+                _patchw(mhook, 0x08000000 | ((mstub >> 2) & 0x3FFFFFF))      # j STUB (was the sp adjust)
             # >44 SAVE EXTENSION: persist tracks 45..N by nibble-packing their play-locs into the career slot's
             # reserved window (Ghidra-verified unused; see SAVE_EXTRAS_* constants). Two cave stubs, gated behind a
             # version marker so pre-existing saves (no marker) keep tracks 45+ at the baked default (ALL), not OFF.
