@@ -2,39 +2,55 @@
 audio-pipeline constants shared across the encoder, the workers and the builders."""
 
 # ─── Burnout 3 ISO Knowledge ─────────────────────────────────────────────
+# Region labels as DISC_PROFILES (core/portable_iso.py) identifies them. SLPM_657.19 is listed for
+# recognition only — it has no profile yet, so the builder rejects it.
 KNOWN_DISC_IDS = {
-    "SLUS_210.50": "NTSC-U (USA)", "SLES_525.84": "PAL (Europe)",
-    "SLES_525.85": "PAL (Europe Alt)", "SLPM_657.19": "NTSC-J (Japan)",
+    "SLUS_210.50": "NTSC-U (USA)", "SLES_525.85": "PAL (Europe — Fr/De/It)",
+    "SLES_525.84": "PAL (Europe/Australia — En/Es/Nl/Sv)", "SLPM_657.19": "NTSC-J (Japan, unsupported)",
 }
 
+# Verified against the retail NTSC-U disc with xorriso (2026-10-03). Only entries that could be
+# confirmed on the disc are listed — the tool shows this tree in the ISO tab, so a wrong folder here
+# is a wrong answer to a user. (Earlier versions listed GLOBAL/, FMV/ and SOUNDS/, none of which exist:
+# those files live in DATA/, OVID/ and SOUND/.)
 ISO_STRUCTURE = {
-    "SYSTEM.CNF": "PS2 boot config",
-    "SLUS_210.50": "Main executable (NTSC-U)",
-    "GLOBAL/": {
+    "SYSTEM.CNF": "PS2 boot config (names the game ELF)",
+    "SLUS_210.50": "Main executable — NTSC-U (PAL: SLES_525.85 / SLES_525.84)",
+    "DATA/": {
+        "GLOBALUS.BIN": "🎵 Song names + UI text (UTF-16LE string table; per-language on PAL)",
         "FRONTEND.TXD": "Menu textures (RenderWare TXD)",
         "GLOBAL.TXD": "Global textures/fonts",
-        "VDB.BIN": "Vehicle database (speeds, physics, AI)",
+        "VDB.XML": "Vehicle database (speeds, physics, AI)",
     },
     "TRACKS/": {
         "_EATRAX0.RWS": "🎵 Music container 1 (EA Trax — songs 1-22)",
         "_EATRAX1.RWS": "🎵 Music container 2 (EA Trax — songs 23-44)",
-        "TLIST.BIN": "Track names list",
-        "[TrackFolders]/": {
+        "_EATRAX2..9.RWS": "🎵 Added by this tool (songs 45+, 22 per file)",
+        "TLIST.BIN": "Circuit names list",
+        "CRASHn.RWS": "Crash-mode audio containers",
+        "[AS|EU|US]/[Circuit]/": {
             "STATIC.DAT": "Track textures + garage model",
             "STREAMED.DAT": "Track mesh, destructible props, LODs",
             "ENVIRO.DAT": "Skybox, lighting, sun/moon coords",
-            "[Track].BGD": "Track config (traffic, spawns, laps, takedowns)",
+            "GAMEDATA.BGD": "Track config (traffic, spawns, laps, takedowns)",
+            "MUSIC.RWS": "Per-circuit music/ambience container",
+            "E_DJRACE.RWS": "Radio DJ banter, English (E_/F_/G_/I_ per language on PAL)",
+            "SOUND.AWD": "Per-circuit SFX bank",
         },
     },
     "PVEH/": {
         "VLIST.BIN": "Vehicle names list",
-        "[Car].BGV": "Vehicle model + textures + deformation + physics",
-        "[Car].BTV": "Traffic vehicle variant (identical format to BGV)",
-        "[Car].HWD": "Engine sound pitch data",
-        "[Car].LWD": "Engine sound samples (PS-ADPCM)",
+        "[Class]/[Car].BGV": "Vehicle model + textures + deformation + physics",
+        "[Class]/[Car].BTV": "Traffic vehicle variant (identical format to BGV)",
+        "[Class]/[Car].HWD": "Engine sound pitch data",
+        "[Class]/[Car].LWD": "Engine sound samples (PS-ADPCM)",
     },
-    "FMV/": {"[Video].PSS": "FMV video files"},
-    "SOUNDS/": {"[SFX].RWS": "Sound effects (PS-ADPCM in RWS containers)"},
+    "SOUND/": {"[SFX].AWD": "Global SFX banks (RenderWare AWD)"},
+    "OVID/": {"[Video].M2V": "FMV video (MPEG-2 elementary stream)", "MOVIE.RWS": "FMV audio"},
+    "IOP/": {"[Module].IRX": "IOP-side modules (CD/DVD, audio, pads, DNAS)"},
+    "NETGUI/": {"NTGUI_UC.ELF": "Online/network GUI module (+ its own fonts)"},
+    "NFSUNDER/": {"NFSUNDER.ELF": "Bundled Need for Speed Underground demo"},
+    "CNF/": {"ICON.SYS": "Memory-card save icon config"},
 }
 
 EA_TRAX_SONGS = [

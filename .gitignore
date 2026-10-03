@@ -20,6 +20,11 @@ Thumbs.db
 
 # PS-ADPCM round-trip diagnostic output
 adpcm_debug/
+azayaka_*/
+
+# Extracted game ELFs / RE working copies (never commit game data)
+research/pal/elf/
+*.elf
 
 # Local tooling
 .claude/

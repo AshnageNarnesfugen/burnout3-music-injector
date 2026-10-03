@@ -29,7 +29,7 @@ Replace the EA Trax soundtrack with your own music. Supports MP3, FLAC, M4A, OGG
 
 - **Up to 220 tracks** — Replace any or all of the 44 EA Trax songs *and* add new ones, all baked into one self-contained ISO (a digit=track/22 ELF hook + a relocated 24-byte metadata array in a code cave, CRC-neutralised so the game still boots and keeps its graphics fixes)
 - **Full-length tracks** — A surgical ISO builder relocates the enlarged EATRAX/GLOBALUS files to the disc end (every other file stays byte-identical at its original LBA), so songs play at full length with **no cheats** — the ISO boots anywhere
-- **Per-track play-location** — Set each track's **ALL / RACE / MENU / OFF** in the in-game EA Trax menu — works for every track, not just the original 44 (the menu object was extended via reverse engineering so big playlists don't crash or garble)
+- **Per-track play-location, saved** — Choose where each track plays (**races / menus / everywhere**) in the in-game EA Trax menu — for every track, not just the original 44 (the menu object was extended via reverse engineering so big playlists don't crash or garble) — and the choices **survive a reboot** for all 220 tracks on **all three discs** (NTSC-U and both PAL releases): the extras are nibble-packed into an unused window of the memory-card career record, inside the game's own checksum, so saves stay valid and pre-existing saves keep working
 - **Unlimited romanized names** — Relocated GLOBALUS string table removes the per-field length limit; a built-in romanizer (ICU `Any-Latin; Latin-ASCII` + pykakasi for Japanese) converts foreign-script titles to readable Latin/romaji automatically
 - **Custom song names** — Title, Artist, and Album display in-game via GLOBALUS.BIN patching (UTF-16LE)
 - **Auto metadata** — Title/Artist/Album auto-fill from audio file tags (ID3, Vorbis, etc.)
@@ -85,7 +85,7 @@ Everything lives in the single **`🎶 SOUNDTRACK`** tab (pre-loads the 44 origi
 |------|--------|--------|-------|------|------|------|
 | 💿 **BUILD PORTABLE ISO** | **1–220** | **full** | **unlimited (romanized)** | ✅ | **none** | PCSX2 / Android / PS2 |
 
-> **How?** Burnout 3 reads its loose disc files by **fixed LBA**, so a normal ISO rebuild black-screens. The builder works around this surgically: it keeps every original file byte-identical at its LBA and relocates only the (enlarged) path-opened EATRAX/GLOBALUS files to the disc end. For **>44 tracks** it also bakes the whole EA-TRAX expansion (a digit ELF hook + a relocated metadata array in a freed code cave + the per-track play-location fixes) straight into the ELF, then **XOR-compensates so the game CRC stays `0xBEBF8793`** — so PCSX2 keeps Burnout 3's graphics fixes and the disc still boots. No cheats, nothing to download. See [`BURNOUT3_EATRAX_HANDOFF.md`](BURNOUT3_EATRAX_HANDOFF.md) for the reverse-engineering write-up.
+> **How?** Burnout 3 reads its loose disc files by **fixed LBA**, so a normal ISO rebuild black-screens. The builder works around this surgically: it keeps every original file byte-identical at its LBA and relocates only the (enlarged) path-opened EATRAX/GLOBALUS files to the disc end. For **>44 tracks** it also bakes the whole EA-TRAX expansion (a digit ELF hook + a relocated metadata array in a freed code cave + the per-track play-location fixes) straight into the ELF, then **XOR-compensates so the game CRC stays the disc's own** (`0xBEBF8793` NTSC-U, `0xCE49B0DE` / `0x75BECC18` PAL) — so PCSX2 keeps Burnout 3's graphics fixes and the disc still boots. No cheats, nothing to download. See [`BURNOUT3_EATRAX_HANDOFF.md`](BURNOUT3_EATRAX_HANDOFF.md) for the reverse-engineering write-up.
 
 ## 🎵 Audio Format Details
 
@@ -156,6 +156,10 @@ Verified by byte-comparison against decoded/re-encoded original tracks.
 - **4-bit audio is the format's ceiling** — PS-ADPCM is the PS2's native codec (32 kHz, ~4 bits/sample), the *same* as the original EA Trax tracks. The encoder is near-optimal for it, but extremely bright / high-pitched masters can still sound a bit grainy on the loudest highs — that's the format, not the encoder.
 - **NTSC-U & both PAL versions** — Auto-detects and supports NTSC-U (SLUS-21050) and **both** PAL multi-language releases: **SLES-52585** (Fr/De/It) and **SLES-52584** (En/Es/Nl/Sv). NTSC-J (SLPM-65719) has different offsets and isn't profiled yet.
 - **No CJK fonts** — The game's font doesn't include Japanese/Chinese/Korean glyphs, so names are auto-**romanized** to Latin/romaji (which the font renders) instead of showing as squares.
+
+- **No radio DJ in >44 builds** — The KROQ DJ banter between songs goes silent once the soundtrack is expanded past the original 44 (it still works in ≤44 builds). It happens on every disc, including PAL, so it isn't the play-location patches; the root cause isn't found yet. Accepted trade-off: the expansion and per-track play-location are worth more than the banter, which many players turn off anyway.
+
+- **PAL play-location is newly added** — The PAL discs got the full play-location chain (including save persistence) in v16.0; its patch sites were derived from NTSC and verified instruction-by-instruction, but in-game testing on PAL is newer than on NTSC-U. See [`research/pal/`](research/pal/) for the derivation and the re-check tooling.
 
 ## 🤝 Contributing
 

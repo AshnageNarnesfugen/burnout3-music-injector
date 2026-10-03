@@ -703,6 +703,10 @@ WORKS (portable, no cheats):
    relocate the metadata array there (base_ptr@0x4A5A6C -> 0x485894) for count>44 WITHOUT
    Nahelam's code cave / [ELF Code Cave] cheat. SAFE (verified at count=44 in PCSX2).
 
+⚠ SUPERSEDED (see the STATUS block at the end of this file) — the two "walls" below were both
+knocked down later: adding new _EATRAXn.RWS files to the ISO and routing to them WORKS today, and
+the portable builder ships up to 220 tracks. The section is kept only as a record of the dead ends.
+
 +TRACKS PORTABLE (beyond 44) — BLOCKED, two walls (diagnosed via PCSX2 emulog DvdRead
 sector trace + isolation builds):
  1. ADD a new `_EATRAX2.RWS` to the ISO (sorted dir record; valid per xorriso extract):
@@ -720,3 +724,35 @@ sector trace + isolation builds):
  CD/stream layer via 0x2a2xxx primitives + RPC). Cracking portable +tracks = a research
  project (model RWS per-track relocation, or reverse the IOP CD lookup). +tracks works
  today via HostFS (non-portable). Shipped: portable 44 full-length + unlimited names.
+
+
+================================================================================
+STATUS (current — 2026-10-03). Read this before trusting anything above.
+================================================================================
+This file is a chronological RE log: earlier sections record what was true/believed AT THE TIME,
+including dead ends that were later solved. Current shipped state lives in the code
+(core/portable_iso.py) and in the project memories; the short version:
+
+ - PORTABLE +TRACKS: SOLVED and shipped. The "ADD a new _EATRAX2.RWS and the game never reads it"
+   wall above was an artifact of those early builds — add_dir_record() inserts the record in SORTED
+   position (the lookup needs identifier order) and the game loads it. The "extend _EATRAX1 past 22
+   entries" wall was never needed: tracks are routed to MORE FILES (digit = track/22), not to a
+   longer table, so no per-track RenderWare relocation has to be modelled.
+ - CEILING: 220 tracks = MAX_FILES(10) x TRACKS_PER_FILE(22); the router only has digits '0'..'9'.
+   User-verified in-game on a 220-track NTSC build.
+ - METADATA: in the code cave (CAVE=0x16B4F0) via the bundled [ELF Code Cave] pnach, with the
+   construct patched to force obj[0xB4]=CAVE, then the ELF XOR-CRC is re-neutralised to the disc's
+   original value so PCSX2 keeps the game's graphics fixes. The "free zero-run at 0x485894" idea in
+   the section above was abandoned (not provably free).
+ - NAMES: the GLOBALUS pointer table is extended IN PLACE (not relocated to EOF as described above)
+   — SLES-52584 reads the table at its original offset and ignores the header, so relocating it
+   showed garbage names. See core/eatrax.py:_rebuild_globalus.
+ - PER-TRACK PLAY-LOC: works for >44 via the order-array relocation (+ on NTSC: PLOC reloc,
+   0x3FBB00 rework, nav-count, and the persistence stubs). It is a per-context BITMASK, not a 4-way
+   ALL/RACE/MENU/OFF cycle. Persistence across reboots is NTSC-ONLY so far; PAL has no persistence
+   machinery (profiles carry "ploc": None).
+ - HOSTFS/ciopfs: dead path, removed from the tool. Everything is baked into the ISO.
+ - DISCS: NTSC-U SLUS-21050, PAL SLES-52585 (Fr/De/It), PAL SLES-52584 (En/Es/Nl/Sv). NTSC-J
+   SLPM-65719 is NOT profiled.
+ - RADIO DJ: silent in every >44 build, PAL included (so PLOC relocation is NOT the cause, contrary
+   to the earlier diagnosis). Accepted limitation; root cause unknown.

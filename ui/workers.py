@@ -10,8 +10,9 @@ from core import portable_iso
 
 # ─── Portable ISO Worker — bake the whole soundtrack into a self-contained disc ──
 class PortableIsoWorker(QObject):
-    """Bake a self-contained ISO: ≤44 renames via globalus only; 45..176 bakes the EA-TRAX
-    expansion (cave + hook + count + metadata + construct patch) into the ELF, CRC-neutralised."""
+    """Bake a self-contained ISO: ≤44 renames via globalus only; 45 up to the file-routing ceiling
+    (MAX_FILES*TRACKS_PER_FILE = 220) bakes the EA-TRAX expansion (cave + hook + count + metadata +
+    construct patch + the per-track play-loc fixes) into the ELF, CRC-neutralised."""
     log_line = Signal(str)
     finished = Signal(bool, str)
 

@@ -23,6 +23,17 @@ jobs:
         run: |
           pip install PySide6 pyinstaller pykakasi
 
+      # The UI reads its version from core/version.py. On a release, stamp the tag into it so a
+      # published binary can never show a stale version (which has confused users before).
+      - name: Stamp version from release tag
+        if: github.event_name == 'release'
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          python -c "import re,io,sys; p='core/version.py'; s=open(p).read(); \
+            s=re.sub(r'__version__ = \"[^\"]*\"', '__version__ = \"'+sys.argv[1]+'\"', s, count=1); \
+            open(p,'w').write(s)" "$V"
+          grep -n '__version__' core/version.py
+
       - name: Build Linux executable
         run: |
           pyinstaller --onefile \
@@ -65,6 +76,14 @@ jobs:
       - name: Install dependencies
         run: |
           pip install PySide6 pyinstaller pykakasi
+
+      - name: Stamp version from release tag
+        if: github.event_name == 'release'
+        run: |
+          $v = "${env:GITHUB_REF_NAME}" -replace '^v',''
+          (Get-Content core/version.py) -replace '__version__ = ".*"', "__version__ = `"$v`"" |
+            Set-Content core/version.py
+          Select-String -Path core/version.py -Pattern '__version__'
 
       - name: Build Windows executable
         run: |

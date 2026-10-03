@@ -13,16 +13,24 @@ from PySide6.QtCore import Qt, QThread
 from PySide6.QtGui import QColor, QIcon
 
 from core.constants import ISO_STRUCTURE, EA_TRAX_SONGS, AUDIO_EXTENSIONS
+from core.version import __version__ as APP_VERSION, APP_NAME
+from core.portable_iso import MAX_FILES, TRACKS_PER_FILE
 from core.audio import probe_metadata
 from ui.resources import _resource_path
 from ui.widgets import ISODropZone, TrackTable
 from ui.workers import PortableIsoWorker
 
+# Hard ceiling, derived from the file routing itself: MAX_FILES _eatrax files x 22 tracks
+# (the digit characters '0'..'9' cap it at 10 files = 220). Never hardcode it again.
+MAX_TRACKS = MAX_FILES * TRACKS_PER_FILE
+BUILD_BTN_TEXT = (f"\U0001F4BF  BUILD PORTABLE ISO   \u2014   up to {MAX_TRACKS} full-length tracks "
+                  "\u00b7 no cheats \u00b7 PCSX2 / Android / PS2")
+
 
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Burnout 3: Takedown — Custom Music Injector v11.2")
+        self.setWindowTitle(f"{APP_NAME} v{APP_VERSION}")
         self.setWindowIcon(QIcon(_resource_path("bnmex.ico")))
         self.setMinimumSize(1050, 750)
         self.resize(1150, 850)
@@ -47,7 +55,7 @@ class MainWindow(QMainWindow):
         hl = QHBoxLayout(hdr); hl.setContentsMargins(24,14,24,14)
         ta = QVBoxLayout(); ta.setSpacing(2)
         t = QLabel("BURNOUT 3: TAKEDOWN"); t.setObjectName("headerLabel"); ta.addWidget(t)
-        s = QLabel("CUSTOM MUSIC INJECTOR v11.2"); s.setObjectName("subtitleLabel"); ta.addWidget(s)
+        s = QLabel(f"CUSTOM MUSIC INJECTOR v{APP_VERSION}"); s.setObjectName("subtitleLabel"); ta.addWidget(s)
         hl.addLayout(ta); hl.addStretch()
         da = QVBoxLayout(); da.setSpacing(1)
         for name, key in [("ffmpeg","ffmpeg"),("gcc (C encoder)","gcc")]:
@@ -64,7 +72,7 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self._build_soundtrack_tab(), "🎶  SOUNDTRACK")
         self.tabs.addTab(self._build_info_tab(), "📖  GUIDE")
 
-        ft = QLabel("Burnout 3: Takedown™ — Electronic Arts · PS-ADPCM LLRR encoder · v11.2")
+        ft = QLabel(f"Burnout 3: Takedown\u2122 \u2014 Electronic Arts \u00b7 PS-ADPCM LLRR encoder \u00b7 v{APP_VERSION}")
         ft.setAlignment(Qt.AlignmentFlag.AlignCenter)
         ft.setStyleSheet("background:#0a0a0a;color:#333;padding:8px;font-size:9px;letter-spacing:1px;border-top:1px solid #1a1a1a")
         lay.addWidget(ft)
@@ -134,14 +142,14 @@ class MainWindow(QMainWindow):
         </div>""")
         self.tabs.setCurrentIndex(1)
 
-    # ─── SOUNDTRACK tab — full soundtrack: replace any of 44 + add up to 220, then build a portable ISO ──
+    # ─── SOUNDTRACK tab — replace any of the originals + add up to MAX_TRACKS, then build a portable ISO ──
     def _build_soundtrack_tab(self):
         w = QWidget(); lay = QVBoxLayout(w); lay.setContentsMargins(16,16,16,16); lay.setSpacing(10)
-        note = QLabel("The 44 originals are pre-loaded — assign a song to a slot to replace it, or add new "
-                      "ones below (up to 220 total); untouched slots keep the original track. Names "
-                      "auto-romanize from any language. Then BUILD PORTABLE ISO — one self-contained disc, "
-                      "no cheats, nothing to download, that boots in PCSX2, Android (AetherSX2/NetherSX2) "
-                      "and real PS2. Everything is baked into the ISO.")
+        note = QLabel(f"The {len(EA_TRAX_SONGS)} originals are pre-loaded — assign a song to a slot to replace "
+                      f"it, or add new ones below (up to {MAX_TRACKS} total); untouched slots keep the original "
+                      "track. Names auto-romanize from any language. Then BUILD PORTABLE ISO — one "
+                      "self-contained disc, no cheats, nothing to download, that boots in PCSX2, Android "
+                      "(AetherSX2/NetherSX2) and real PS2. Everything is baked into the ISO.")
         note.setWordWrap(True)
         note.setStyleSheet("color:#888;font-size:11px;padding:10px;background:rgba(255,140,0,0.05);border:1px solid #222;border-radius:8px")
         lay.addWidget(note)
@@ -173,7 +181,7 @@ class MainWindow(QMainWindow):
             if wd: self.exp_table.setColumnWidth(i,wd)
         lay.addWidget(self.exp_table, 1)
 
-        self.btn_build_iso = QPushButton("💿  BUILD PORTABLE ISO   —   up to 220 full-length tracks · no cheats · PCSX2 / Android / PS2")
+        self.btn_build_iso = QPushButton(BUILD_BTN_TEXT)
         self.btn_build_iso.setObjectName("primaryBtn"); self.btn_build_iso.setMinimumHeight(46)
         self.btn_build_iso.clicked.connect(self._st_build_portable)
         lay.addWidget(self.btn_build_iso)
@@ -299,22 +307,22 @@ class MainWindow(QMainWindow):
         custom = sum(1 for r in range(n)
                      if self.exp_table.item(r, 1) and self.exp_table.item(r, 1).data(Qt.ItemDataRole.UserRole))
         msg = f"{n} tracks · {custom} custom · {n - custom} original"
-        # Hard ceiling = 220 (10 _eatrax files x 22 — digit chars '0'..'9'). For >176 the digit table and
-        # PLOC move deeper into the code cave and the order array relocates to the big obj+0x318 gap
-        # (5.8KB, savestate-verified) — boot-tested up to 98; 99..220 is experimental until tested.
-        HARD_MAX = 220
-        over_max = n > HARD_MAX
+        # Hard ceiling = MAX_TRACKS (MAX_FILES _eatrax files x 22 — digit chars '0'..'9'). For >176 the digit
+        # table and PLOC move deeper into the code cave and the order array relocates to the big obj+0x318
+        # gap (5.8KB, savestate-verified); the ceiling itself is user-verified in-game on NTSC.
+        over_max = n > MAX_TRACKS
         if over_max:
-            msg += f"  ⛔ {n} > {HARD_MAX} — past the file-routing limit (remove {n-HARD_MAX} to build)"
+            msg += f"  ⛔ {n} > {MAX_TRACKS} — past the file-routing limit (remove {n-MAX_TRACKS} to build)"
             self.lbl_expcount.setStyleSheet("color:#ff4444;font-weight:bold")
         else:
             self.lbl_expcount.setStyleSheet("color:#ff8c00;font-weight:bold")
         self.lbl_expcount.setText(msg)
-        # The portable ISO handles the FULL range: ≤44 cheatless, 45..220 bakes the expansion into the ELF.
+        # The portable ISO handles the FULL range: ≤44 cheatless, 45..MAX_TRACKS bakes the expansion into the ELF.
         if hasattr(self, "btn_build_iso"):
             self.btn_build_iso.setEnabled(not over_max)
             self.btn_build_iso.setToolTip(
-                f"Disabled: {n} > {HARD_MAX} tracks (10 _eatrax files x 22). Remove some." if over_max else "")
+                f"Disabled: {n} > {MAX_TRACKS} tracks ({MAX_FILES} _eatrax files x {TRACKS_PER_FILE}). "
+                "Remove some." if over_max else "")
 
     def _st_log_line(self, s):
         c = "#69f0ae" if s.startswith("✓") else "#ff5252" if s.startswith("✗") else "#aaa"
@@ -373,7 +381,7 @@ class MainWindow(QMainWindow):
 
     def _st_iso_done(self, ok, msg):
         self.btn_build_iso.setEnabled(True)
-        self.btn_build_iso.setText("💿  BUILD PORTABLE ISO   —   up to 220 full-length tracks · no cheats · PCSX2 / Android / PS2")
+        self.btn_build_iso.setText(BUILD_BTN_TEXT)
         if ok:
             QMessageBox.information(self, "Portable ISO built!", msg)
         else:
@@ -382,24 +390,35 @@ class MainWindow(QMainWindow):
     def _build_info_tab(self):
         w = QWidget(); lay = QVBoxLayout(w); lay.setContentsMargins(24,24,24,24)
         i = QTextEdit(); i.setReadOnly(True)
-        i.setHtml("""<div style="font-family:monospace;color:#ccc;line-height:1.8">
-        <h2 style="color:#ff4500">📖 Guide — v12.2</h2>
+        # f-string: every version/limit figure is derived (APP_VERSION, MAX_TRACKS, MAX_FILES,
+        # TRACKS_PER_FILE, len(EA_TRAX_SONGS)) so this tab can't go stale behind the code again.
+        i.setHtml(f"""<div style="font-family:monospace;color:#ccc;line-height:1.8">
+        <h2 style="color:#ff4500">📖 Guide — v{APP_VERSION}</h2>
         <h3 style="color:#ff8c00">How to Use</h3>
         <p style="color:#aaa">1. Drag your Burnout 3 ISO (NTSC-U or PAL: SLUS-21050 / SLES-52585 / SLES-52584) to the ISO tab — region auto-detected<br>
-        2. Go to SOUNDTRACK — the 44 originals are pre-loaded. Replace any slot, or add new<br>
-        &nbsp;&nbsp;&nbsp;ones (up to 220 total). Title/Artist/Album auto-fill + romanize from any language.<br>
+        2. Go to SOUNDTRACK — the {len(EA_TRAX_SONGS)} originals are pre-loaded. Replace any slot, or add new<br>
+        &nbsp;&nbsp;&nbsp;ones (up to {MAX_TRACKS} total). Title/Artist/Album auto-fill + romanize from any language.<br>
         3. Click 💿 <b>BUILD PORTABLE ISO</b> — one self-contained disc, no cheats,<br>
         &nbsp;&nbsp;&nbsp;nothing to download:<br>
-        &nbsp;&nbsp;•&nbsp;≤44 tracks → ELF untouched, game CRC preserved<br>
-        &nbsp;&nbsp;•&nbsp;45–220 tracks → bakes the EA-TRAX expansion + the bundled code-cave into the ELF,<br>
+        &nbsp;&nbsp;•&nbsp;≤{len(EA_TRAX_SONGS)} tracks → ELF untouched, game CRC preserved<br>
+        &nbsp;&nbsp;•&nbsp;{len(EA_TRAX_SONGS)+1}–{MAX_TRACKS} tracks → bakes the EA-TRAX expansion + the bundled code-cave into the ELF,<br>
         &nbsp;&nbsp;&nbsp;&nbsp;CRC-neutralised so graphics stay correct<br>
         4. Load the ISO in PCSX2 / AetherSX2 / NetherSX2 / real PS2 — everything is baked in.<br><br>
         Supported formats: MP3, M4A, FLAC, OGG, WAV, OPUS, WMA, AAC</p>
         <h3 style="color:#ff8c00">Song Names</h3>
         <p style="color:#aaa">
-        Names go into DATA/GLOBALUS.BIN (UTF-16) and show in the in-game EA Trax list.<br>
+        Names go into DATA/GLOBALUS.BIN (UTF-16) — on PAL, into each language's<br>
+        DATA/GLOBAL&lt;LANG&gt;.BIN — and show in the in-game EA Trax list.<br>
         Any script (Japanese, Korean, Cyrillic, Greek, …) is auto-romanized to the<br>
         Latin font the game uses. Full names are kept — very long titles just wrap.</p>
+        <h3 style="color:#ff8c00">Per-Track Play Location</h3>
+        <p style="color:#aaa">
+        In the in-game EA Trax menu you can set, per song, where it plays —<br>
+        races, menus, or everywhere. It works for every track, not just the first {len(EA_TRAX_SONGS)},<br>
+        and your choices are <b style="color:#69f0ae">kept when you turn the console off</b> on all three<br>
+        supported discs (the extras ride in an unused corner of the memory-card<br>
+        career save, inside the game's own checksum, so old saves stay valid).<br>
+        Note: the radio DJ banter stops once the soundtrack is expanded past {len(EA_TRAX_SONGS)}.</p>
         <h3 style="color:#ff8c00">Audio</h3>
         <p style="color:#aaa">
         Codec: <b style="color:#4fc3f7">PS-ADPCM 4-bit</b> (PlayStation 2)<br>
@@ -413,16 +432,17 @@ class MainWindow(QMainWindow):
         Compression: 3.5:1 (56 bytes PCM → 16 bytes ADPCM)</p>
         <h3 style="color:#ff8c00">Tracks &amp; Space</h3>
         <p style="color:#aaa">
-        Each <b>_EATRAXn.RWS</b> holds 22 <b>full-length</b> tracks. The portable build relocates them to the<br>
-        disc end (no fixed-size cap, no scaling) and adds files as needed — the ISO just grows.<br>
-        Hard limit: <b>176 tracks</b> (8 files × 22) — the game's filename routing tops out there.</p>
+        Each <b>_EATRAXn.RWS</b> holds {TRACKS_PER_FILE} <b>full-length</b> tracks. The portable build relocates them<br>
+        to the disc end (no fixed-size cap, no scaling) and adds files as needed — the ISO just grows.<br>
+        Hard limit: <b>{MAX_TRACKS} tracks</b> ({MAX_FILES} files × {TRACKS_PER_FILE}) — the filename router only has the<br>
+        digits '0'–'9', so it tops out there.</p>
         <h3 style="color:#ff8c00">ISO Structure</h3>
         <p style="color:#aaa"><code style="color:#69f0ae">
-        SLUS_210.50 / SLES_525.85 → Executable (game CRC preserved)<br>
+        SLUS_210.50 / SLES_525.85 / SLES_525.84 → Executable<br>
         DATA/GLOBALUS.BIN → Song names (UTF-16)<br>
-        <b>TRACKS/_EATRAX0..7.RWS → Music (22 tracks each)</b><br>
-        TRACKS/[maps]/ → Track data<br>
-        SOUND/ → SFX .RWS</code></p>
+        <b>TRACKS/_EATRAX0..{MAX_FILES-1}.RWS → Music ({TRACKS_PER_FILE} tracks each)</b><br>
+        TRACKS/[AS|EU|US]/[track]/ → Track data<br>
+        SOUND/ → SFX banks (.AWD)</code></p>
         <h3 style="color:#ff8c00">Dependencies</h3>
         <p style="color:#aaa"><code style="color:#69f0ae">
         <b>Arch:</b> sudo pacman -S ffmpeg gcc python-pyside6<br>

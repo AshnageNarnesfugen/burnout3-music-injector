@@ -78,13 +78,14 @@ PLOC_CAVE_OFF = 0x1160     # PLOC copy at CAVE+0x1160 (<=176; metadata N*24+comp
 PLOC_CAVE_OFF_BIG = 0x2000 # >176: metadata grows past 0x1160, so PLOC moves up (220*24+0x40 = 0x14E0 < 0x2000)
 DIGITS_CAVE_OFF_BIG = 0x2800  # >176: digit table in the cave on ALL profiles (NTSC's 0x4CEA78 fits only 8 chars)
 NUMSTUB_CAVE_OFF = 0x3000  # >99: the track-number formatter stub lives at CAVE+0x3000 (see _numstub_words)
-METASYNC_CAVE_OFF = 0x3200 # NTSC >44: after the profile load, re-sync each cave metadata word5 from the loaded
+METASYNC_CAVE_OFF = 0x3200 # >44: after the profile load, re-sync each cave metadata word5 from the loaded
                            # PLOC so the menu's metadata->PLOC rebuild doesn't clobber restored play-loc settings.
-# NTSC >44 SAVE EXTENSION (persist tracks 45..N): the memory-card profile blob is fully packed + 32-bit-sum
+# >44 SAVE EXTENSION (persist tracks 45..N): the memory-card profile blob is fully packed + 32-bit-sum
 # checksummed, but the 1180-byte career "slot" record has a reserved window (offset 721..896) that no code
 # accesses (verified in Ghidra: max direct ref = ofs 720) and that is zero in every slot. The >44 play-locs are
 # NIBBLE-PACKED (2/byte -> 88 B) there, behind a version marker, written just before the serialize checksum loop
-# (so the global checksum stays valid) and restored right after the play-loc load.
+# (so the global checksum stays valid) and restored right after the play-loc load. These offsets are NOT an NTSC
+# assumption: research/pal/derive_save.py reads each disc's own layout out of the code and all three agree.
 SERSTUB_CAVE_OFF = 0x3400  # serialize hook stub: pack cave PLOC[44..N-1] -> savebuf slot-reserved window
 DESSTUB_CAVE_OFF = 0x3500  # deserialize hook stub: unpack it back into cave PLOC[44..N-1]
 SAVE_EXTRAS_MAGIC_OFF = 0xE664  # savebuf offset of the 4-byte version marker (slot0 reserved window)
@@ -93,10 +94,23 @@ SAVE_EXTRAS_MAGIC = 0xB3B3B3B3
 
 # ─── Per-disc expansion profiles ─────────────────────────────────────────
 # The EATRAX construct copies the global baseptr into obj[0xB4]; the game RESETS that global at runtime, so
-# the >44 path patches the construct itself to force obj[0xB4]=CAVE. The cave is at the same VA on both discs;
-# the EATRAX metadata (DATA) shifted +0x310 and the menu/construct CODE shifted ~+0x420 on PAL. PAL needs ONLY
-# the order-array relocation — the extra NTSC play-loc patches (PLOC reloc + nav-count + 0x3FBB00) aren't needed
-# there, and leaving PLOC alone keeps the radio DJ playing. (See memory: burnout-pal-iso, eatrax-dj-playloc-tradeoff.)
+# the >44 path patches the construct itself to force obj[0xB4]=CAVE. The cave is at the same VA on all three
+# discs; the EATRAX metadata (DATA) shifted +0x310 and the menu/construct CODE shifted ~+0x420 on PAL.
+#
+# All three discs now carry the FULL per-track play-location chain, persistence included. The PAL `ploc`
+# sites were derived from the NTSC ones and verified instruction-by-instruction (research/pal/derive_pal.py):
+#   * the play-loc global is found by the one site that builds it twice around two applier calls, which
+#     yields the global AND the load-sync hook/tail in one shot;
+#   * all 13 form-B and 325 form-A accessor pairs exist on every disc, in the same order with the same
+#     register at every index, so NTSC's chosen 5+3 menu sites map by INDEX (the other 8 form-B sites are
+#     the sync/scheduler/helper ones and MUST keep using the game's own global);
+#   * the save-blob layout is literal in the code on each disc and comes out IDENTICAL on all three
+#     (play-locs @buf+0xE350, career slots @buf+0xE390 of 1180 B, 15442 checksum words @buf+0xF164), as do
+#     the savebuf registers and both hooked instruction words;
+#   * the 0x3FBB00 function is byte-identical on PAL, and its registers are re-derived from the original
+#     instructions anyway, so the rewrite can't inherit an NTSC-only assumption.
+# NOTE: the radio DJ is silent in EVERY >44 build, PAL included, so PLOC is NOT what mutes it — the earlier
+# reason for leaving PAL's PLOC alone was falsified. (See memory: burnout-pal-iso, eatrax-dj-playloc-tradeoff.)
 DISC_PROFILES = {
     "SLUS_210.50": {   # NTSC-U (USA), game CRC BEBF8793
         "region": "NTSC-U", "elf": "/SLUS_210.50", "globalus": ["/DATA/GLOBALUS.BIN"], "crc": 0xBEBF8793,
@@ -106,7 +120,7 @@ DISC_PROFILES = {
         "construct_lui": 0x3FCDC8, "construct_ori": 0x3FCDD0,
         "order_accessors": [0x3F3A0C, 0x3FB8DC, 0x3FB914, 0x3FB968, 0x3FB978, 0x3FB97C, 0x3FB980,
                             0x3FBED0, 0x3FBF7C, 0x3FBFD0, 0x3FBFE0, 0x3FBFE4, 0x3FBFE8],
-        "ploc": {   # the full NTSC menu fix (PLOC reloc + 0x3FBB00 metadata-base rework + nav-count)
+        "ploc": {   # the full menu fix (PLOC reloc + 0x3FBB00 metadata-base rework + nav-count + persistence)
             "formB": [(0x3FCA34, 0x3FCA3C), (0x4218E0, 0x4218E8), (0x421B2C, 0x421B34),
                       (0x45C198, 0x45C1A0), (0x45C70C, 0x45C714)],
             "formA": [(0x3FCC2C, 0x3FCC38), (0x431480, 0x431484), (0x431524, 0x43152C)],
@@ -117,8 +131,12 @@ DISC_PROFILES = {
             "load_sync_hook": 0x421034, "load_sync_tail": 0x21B4E0,
             # >44 save extension: hijack the serialize just before its checksum loop (was `addiu a1,s3,28`) and the
             # deserialize just after the 44-entry play-loc load (was `lbu t2,44(v0)`) to pack/unpack the extras.
+            # Both hooked words are byte-identical on all three discs; only the addresses differ.
             "save_ser_hook": 0x421CCC, "save_ser_tail": 0x421CD4, "save_ser_orig": 0x2665001C,  # addiu a1,s3,28
             "save_des_hook": 0x421914, "save_des_tail": 0x42191C, "save_des_orig": 0x904A002C,  # lbu t2,44(v0)
+            # the register holding the save buffer at each hook (serialize s3, deserialize s2). The
+            # serialize one is cross-checked against save_ser_orig's rs field at patch time.
+            "save_buf_regs": (19, 18), "formA_delta": 0x7000,
         },
         # >99 track-number display fix: the list renderer's jal to the int->UTF16 converter, the converter,
         # and the empty-row clear path's row*6 computation (sll,addu,sll) that must become row*8
@@ -134,8 +152,19 @@ DISC_PROFILES = {
         "construct_lui": 0x3FD1E8, "construct_ori": 0x3FD1F0,
         "order_accessors": [0x3F3D7C, 0x3FBC60, 0x3FBC98, 0x3FBCEC, 0x3FBCFC, 0x3FBD00, 0x3FBD04,
                             0x3FC2F0, 0x3FC39C, 0x3FC3F0, 0x3FC400, 0x3FC404, 0x3FC408],
-        "ploc": None,   # PAL: the order-array relocation alone suffices
-        # >99 number fix (derived by signature; row=s2, widget=s3 on PAL — untested in-game on PAL)
+        "ploc": {   # derived from NTSC + verified per instruction; play-loc global 0x4F54C0
+            "formB": [(0x3FCE54, 0x3FCE5C), (0x421D00, 0x421D08), (0x421F4C, 0x421F54),
+                      (0x45C4D8, 0x45C4E0), (0x45CA4C, 0x45CA54)],
+            "formA": [(0x3FD04C, 0x3FD058), (0x4318F0, 0x4318F4), (0x431994, 0x43199C)],
+            "bb00": (0x3FBF30, 0x3FBF34, 0x3FBF3C, 0x3FBF40),
+            "navcount": [0x4315D4, 0x431AF4],
+            "load_sync_hook": 0x421454, "load_sync_tail": 0x21B4E0,
+            "save_ser_hook": 0x4220EC, "save_ser_tail": 0x4220F0, "save_ser_orig": 0x2665001C,
+            "save_des_hook": 0x421D34, "save_des_tail": 0x421D38, "save_des_orig": 0x904A002C,
+            "save_buf_regs": (19, 18), "formA_delta": 0x7000,
+        },
+        # >99 number fix (row=s2, widget=s3 on PAL). Sites re-verified against the ELF in v16.0
+        # (context matches NTSC exactly); still not exercised in-game by a >99 PAL build.
         "render_num_jal": 0x4315FC, "num_converter": 0x2137F0,
         "render_num_clear": (0x4317CC, 0x4317D4, 0x4317DC), "num_stub_regs": (18, 19),
     },
@@ -149,8 +178,19 @@ DISC_PROFILES = {
         "construct_lui": 0x3FD1D8, "construct_ori": 0x3FD1E0,
         "order_accessors": [0x3F3D6C, 0x3FBC50, 0x3FBC88, 0x3FBCDC, 0x3FBCEC, 0x3FBCF0, 0x3FBCF4,
                             0x3FC2E0, 0x3FC38C, 0x3FC3E0, 0x3FC3F0, 0x3FC3F4, 0x3FC3F8],
-        "ploc": None,   # PAL: order-array relocation alone
-        # >99 number fix (derived by signature; row=s2, widget=s3 on PAL — untested in-game on PAL)
+        "ploc": {   # derived from NTSC + verified per instruction; play-loc global 0x4F55C0
+            "formB": [(0x3FCE44, 0x3FCE4C), (0x421CF0, 0x421CF8), (0x421F3C, 0x421F44),
+                      (0x45C648, 0x45C650), (0x45CBBC, 0x45CBC4)],
+            "formA": [(0x3FD03C, 0x3FD048), (0x4318E0, 0x4318E4), (0x431984, 0x43198C)],
+            "bb00": (0x3FBF20, 0x3FBF24, 0x3FBF2C, 0x3FBF30),
+            "navcount": [0x4315C4, 0x431AE4],
+            "load_sync_hook": 0x421444, "load_sync_tail": 0x21B4D0,
+            "save_ser_hook": 0x4220DC, "save_ser_tail": 0x4220E0, "save_ser_orig": 0x2665001C,
+            "save_des_hook": 0x421D24, "save_des_tail": 0x421D28, "save_des_orig": 0x904A002C,
+            "save_buf_regs": (19, 18), "formA_delta": 0x7000,
+        },
+        # >99 number fix (row=s2, widget=s3 on PAL). Sites re-verified against the ELF in v16.0
+        # (context matches NTSC exactly); still not exercised in-game by a >99 PAL build.
         "render_num_jal": 0x4315EC, "num_converter": 0x2137E0,
         "render_num_clear": (0x4317BC, 0x4317C4, 0x4317CC), "num_stub_regs": (18, 19),
     },
@@ -233,7 +273,8 @@ def _detect_profile(buf):
 
 
 def build_portable_iso(clean_iso, out_iso, slots, log=print, progress=None, cave_pnach=None):
-    """Bake a portable Burnout 3 ISO (self-contained) — up to 176 tracks. Auto-detects NTSC-U vs PAL.
+    """Bake a portable Burnout 3 ISO (self-contained) — up to MAX_FILES*TRACKS_PER_FILE (220) tracks.
+    Auto-detects NTSC-U vs PAL.
 
     slots[g] = None (keep original game track) or {'song','title','artist','album'} (custom, full-length).
     <=44: rename in place via globalus only (ELF untouched, the disc's game CRC preserved).
@@ -383,8 +424,9 @@ def build_portable_iso(clean_iso, out_iso, slots, log=print, progress=None, cave
             w = _getw(va); assert (w & 0xFFFF) == 13, f"0x{va:X} not an obj[13] accessor"
             _patchw(va, (w & 0xFFFF0000) | order_off)
         # The remaining NTSC menu patches (PLOC reloc + 0x3FBB00 metadata-base rework + nav-count hardcode) are
-        # NOT needed on PAL — relocating the order array alone keeps obj[88..108] intact there. Leaving PLOC
-        # alone also keeps the radio DJ playing. (See eatrax-dj-playloc-tradeoff.)
+        # NOT needed on PAL — relocating the order array alone keeps obj[88..108] intact there. (The DJ is mute
+        # on PAL too despite PLOC being untouched, so that is NOT a reason to skip them. See
+        # eatrax-dj-playloc-tradeoff.)
         if prof["ploc"]:
             p = prof["ploc"]
             # PLOC (per-track play-loc setting array @0x4F5040, BSS sized for 44): relocate every accessor to a
@@ -394,16 +436,39 @@ def build_portable_iso(clean_iso, out_iso, slots, log=print, progress=None, cave
             def _reloc_addr(lui_va, lo_va, addr):                # rewrite a lui/addiu address pair, keep regs
                 _patchw(lui_va, (_getw(lui_va) & 0xFFFF0000) | (((addr + 0x8000) >> 16) & 0xFFFF))
                 _patchw(lo_va,  (_getw(lo_va)  & 0xFFFF0000) | (addr & 0xFFFF))
-            for lui_va, lo_va in p["formB"]: _reloc_addr(lui_va, lo_va, PLOC)            # form-B: base = PLOC
-            for lui_va, lo_va in p["formA"]: _reloc_addr(lui_va, lo_va, PLOC - 0x7000)   # form-A: base+0x7000 = PLOC
+            fa_delta = p["formA_delta"]                      # form-A loads base, then adds this
+            for lui_va, lo_va in p["formB"]:
+                assert (_getw(lo_va) >> 26) == 9, f"form-B lo 0x{lo_va:X} is not an addiu"
+                _reloc_addr(lui_va, lo_va, PLOC)                               # form-B: base = PLOC
+            for lui_va, lo_va in p["formA"]:
+                assert (_getw(lo_va) >> 26) == 9, f"form-A lo 0x{lo_va:X} is not an addiu"
+                _reloc_addr(lui_va, lo_va, PLOC - fa_delta)                    # form-A: base+delta = PLOC
             for i in range(N): buf[eoff + ee._fo(PLOC) + i] = 0x0F                       # bake PLOC = ALL
             # 0x3FBB00 (list per-track metadata copy) reads ctrl[76], reverted to the 44-entry table at runtime
             # -> garbage for extras. Rework so a1 = CAVE + track*24.
+            # The four slots are: a free nop, `sll rS,rTrack,1`, `addu rX,rS,rTrack` and
+            # `lw rV,76(rCtrl)`, followed by two instructions we must NOT touch (`sll rX,rX,3` and
+            # `addu rTrack,rV,rX`). Rewiring = build CAVE in rV (the register the lw fed) and route the
+            # doubling through rX so those two still compute CAVE + track*24. Registers come from the
+            # original words, so no disc inherits NTSC's allocation.
             bb = p["bb00"]
-            _patchw(bb[0], 0x3C020000 | (CAVE >> 16))            # lui $v0,hi   (was nop)
-            _patchw(bb[1], 0x00051840)                           # sll $v1,$a1,1
-            _patchw(bb[2], 0x00651821)                           # addu $v1,$v1,$a1
-            _patchw(bb[3], 0x34420000 | (CAVE & 0xFFFF))         # ori $v0,$v0,lo  (was lw $v0,76($a2))
+            w0, w1, w2, w3 = (_getw(v) for v in bb)
+            w4, w5 = _getw(bb[3] + 4), _getw(bb[3] + 8)
+            assert w0 == 0, f"bb00[0] 0x{bb[0]:X}: expected a free nop, got {w0:08X}"
+            assert (w1 >> 26) == 0 and (w1 & 63) == 0 and ((w1 >> 6) & 31) == 1, f"bb00[1] {w1:08X} not sll<<1"
+            assert (w2 >> 26) == 0 and (w2 & 63) == 0x21, f"bb00[2] {w2:08X} not addu"
+            assert (w3 >> 26) == 0x23 and (w3 & 0xFFFF) == 76, f"bb00[3] {w3:08X} not lw _,76(_)"
+            rS, rTrack = (w1 >> 11) & 31, (w1 >> 16) & 31
+            rX, rV = (w2 >> 11) & 31, (w3 >> 16) & 31
+            assert ((w2 >> 21) & 31, (w2 >> 16) & 31) == (rS, rTrack), f"bb00[2] {w2:08X} operands"
+            assert (w4 >> 26) == 0 and (w4 & 63) == 0 and ((w4 >> 6) & 31) == 3 \
+                   and ((w4 >> 16) & 31) == rX and ((w4 >> 11) & 31) == rX, f"after bb00: {w4:08X} not sll rX,rX,3"
+            assert (w5 >> 26) == 0 and (w5 & 63) == 0x21 and ((w5 >> 21) & 31) == rV \
+                   and ((w5 >> 16) & 31) == rX, f"after bb00: {w5:08X} not addu _,rV,rX"
+            _patchw(bb[0], 0x3C000000 | (rV << 16) | (CAVE >> 16))                    # lui rV,hi (was nop)
+            _patchw(bb[1], (rTrack << 16) | (rX << 11) | (1 << 6))                    # sll rX,rTrack,1
+            _patchw(bb[2], (rX << 21) | (rTrack << 16) | (rX << 11) | 0x21)           # addu rX,rX,rTrack
+            _patchw(bb[3], 0x34000000 | (rV << 21) | (rV << 16) | (CAVE & 0xFFFF))    # ori rV,rV,lo (was the lw)
             for va in p["navcount"]:                             # nav row-count = obj[108] -> hardcode to N
                 _patchw(va, 0x24030000 | (N & 0xFFFF))           # li $v1,N
             # PERSISTENCE FIX: the menu rebuilds PLOC from the cave metadata word5 (via 0x3FBB00) every time it
@@ -444,7 +509,10 @@ def build_portable_iso(clean_iso, out_iso, slots, log=print, progress=None, cave
             # reserved window (Ghidra-verified unused; see SAVE_EXTRAS_* constants). Two cave stubs, gated behind a
             # version marker so pre-existing saves (no marker) keep tracks 45+ at the baked default (ALL), not OFF.
             if N > 44 and p.get("save_ser_hook"):
-                Z, AT, V0, A1, T2, T4, T5, T6, T7, T8, T9, S2, S3 = 0, 1, 2, 5, 10, 12, 13, 14, 15, 24, 25, 18, 19
+                Z, AT, V0, A1, T2, T4, T5, T6, T7, T8, T9 = 0, 1, 2, 5, 10, 12, 13, 14, 15, 24, 25
+                SER_BUF, DES_BUF = p["save_buf_regs"]      # registers holding the save buffer at each hook
+                assert ((p["save_ser_orig"] >> 21) & 31) == SER_BUF, \
+                    "serialize hook's base register disagrees with save_buf_regs"
                 pl44 = PLOC + 44                                  # &cave PLOC[44]
                 hi, lo = (pl44 + 0x8000) >> 16, pl44 & 0xFFFF
                 mhi, mlo = SAVE_EXTRAS_MAGIC >> 16, SAVE_EXTRAS_MAGIC & 0xFFFF
@@ -469,7 +537,7 @@ def build_portable_iso(clean_iso, out_iso, slots, log=print, progress=None, cave
                 # SERIALIZE stub: write marker @savebuf+MAGIC_OFF, pack PLOC[44..] into DATA_OFF, restore the
                 # replaced `addiu a1,s3,28`, tail to the checksum loop (which then sums the extras -> valid CRC).
                 ser = [
-                    _a(T9,S3,m_a), _a(T9,T9,m_b),                             # t9 = s3 + MAGIC_OFF
+                    _a(T9,SER_BUF,m_a), _a(T9,T9,m_b),                        # t9 = savebuf + MAGIC_OFF
                     _lui(T6,mhi), _ori(T6,T6,mlo), _sw(T6,T9,0),              # [t9] = MAGIC
                     _lui(T8,hi), _a(T8,T8,lo),                                # t8 = &PLOC[44]
                     _a(T9,T9,4),                                             # t9 = s3 + DATA_OFF
@@ -482,7 +550,7 @@ def build_portable_iso(clean_iso, out_iso, slots, log=print, progress=None, cave
                 # DESERIALIZE stub: if marker present, unpack DATA_OFF back into PLOC[44..]; else leave the baked
                 # default. Restore the replaced `lbu t2,44(v0)` and continue the DJ-field loads.
                 des = [
-                    _a(T8,S2,m_a), _a(T8,T8,m_b), _lw(T6,T8,0),
+                    _a(T8,DES_BUF,m_a), _a(T8,T8,m_b), _lw(T6,T8,0),          # t8 = savebuf + MAGIC_OFF
                     _lui(T5,mhi), _ori(T5,T5,mlo), _bne(T6,T5,15), _a(T8,T8,4),   # if != MAGIC -> skip (to _j)
                     _lui(T9,hi), _a(T9,T9,lo), _a(T7,Z,npack),
                     _lbu(T6,T8,0), _andi(T4,T6,0xF), _sb(T4,T9,0), _srl(T6,T6,4), _andi(T6,T6,0xF), _sb(T6,T9,1),
@@ -498,7 +566,7 @@ def build_portable_iso(clean_iso, out_iso, slots, log=print, progress=None, cave
             log(f"  per-track fixes: order-array(13) + PLOC reloc+bake + metadata->CAVE + nav-count={N} + save-sync"
                 + (" + >44-persist" if N > 44 else ""))
         else:
-            log("  per-track fix: order-array(13) relocated (PAL needs no PLOC/nav-count)")
+            log("  per-track fix: order-array(13) relocated (this profile has no play-loc block)")
         # (e3) >99 TRACK-NUMBER DISPLAY fix. The list widget stores each visible row's number in a
         # 3-UTF16-char buffer (widget+4+row*6): 3-digit numbers leave no room for the terminator, so
         # the null lands in the neighbour buffer and gets overwritten -> numbers render run-on
