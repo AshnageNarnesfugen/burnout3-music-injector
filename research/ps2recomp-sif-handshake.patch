@@ -1,8 +1,8 @@
 diff --git a/ps2xRuntime/src/lib/Kernel/Stubs/SIF.cpp b/ps2xRuntime/src/lib/Kernel/Stubs/SIF.cpp
-index dc975ed..3b649e2 100644
+index dc975ed..37a81bc 100644
 --- a/ps2xRuntime/src/lib/Kernel/Stubs/SIF.cpp
 +++ b/ps2xRuntime/src/lib/Kernel/Stubs/SIF.cpp
-@@ -750,6 +750,57 @@ namespace ps2_stubs
+@@ -750,6 +750,134 @@ namespace ps2_stubs
              return;
          }
  
@@ -53,6 +53,83 @@ index dc975ed..3b649e2 100644
 +                    RUNTIME_LOG("[sif] IOP ready: wrote=" << (wrote ? 1 : 0) << " at EE 0x"
 +                                << std::hex << flagAddress << " (sub=0x" << subAddr << ")"
 +                                << std::dec);
++                }
++
++                // ---- answer SIF RPC bind requests ---------------------------------------------
++                // Once the handshake clears, the game calls sceSifBindRpc: it posts a packet with
++                // cid = SIF_CMD_RPC_BIND (0x80000009) and blocks on WaitSema until the IOP answers.
++                // Nothing answers, so it waits at 0x10F0F0 forever.
++                //
++                // Reply with SIF_CMD_RPC_END (0x80000008) in the queue the EE published, echoing
++                // the request's identifiers so the EE's handler can locate its own request record
++                // (that handler indexes a 1088-byte-stride table at 0x4E66C0 through the packet's
++                // opt field) and carrying a non-null server pointer, which is what marks the bind
++                // as successful.
++                //
++                // Queue format, read off the EE's SIF0 handler at 0x10E688: the published word
++                // points at a buffer whose first byte is the packet size in bytes; the handler
++                // copies ceil(size/16) 16-byte blocks, clears that byte, and dispatches on the
++                // command id at +8.
++                for (uint32_t i = 0; i < pendingCount; ++i)
++                {
++                    if (pending[i].dest != 0u)
++                    {
++                        continue;
++                    }
++
++                    uint32_t request[16] = {};
++                    const uint32_t requestBytes =
++                        std::min<uint32_t>(static_cast<uint32_t>(pending[i].size), sizeof(request));
++                    if (!readEeRange(rdram, pending[i].src, request, requestBytes))
++                    {
++                        continue;
++                    }
++
++                    constexpr uint32_t kSifCmdRpcBind = 0x80000009u;
++                    constexpr uint32_t kSifCmdRpcEnd = 0x80000008u;
++                    if (request[2] != kSifCmdRpcBind)
++                    {
++                        continue;
++                    }
++
++                    uint32_t queueHead = 0u;
++                    if (!readEeRange(rdram, subAddr, &queueHead, sizeof(queueHead)) || queueHead == 0u)
++                    {
++                        RUNTIME_LOG("[sif] rpc bind: no queue head at EE 0x" << std::hex << subAddr
++                                    << std::dec);
++                        continue;
++                    }
++
++                    // A synthesized IOP-side server. Any non-null IOP address serves until real RPC
++                    // servers exist: the EE only stores it and hands it back on later calls.
++                    constexpr uint32_t kFakeServer = 0x00100000u;
++                    constexpr uint32_t kFakeServerBuffer = 0x00100400u;
++
++                    uint32_t reply[12] = {};
++                    reply[0] = 48u;                 // +0  psize in bytes, dsize 0
++                    reply[1] = 0u;                  // +4  dest
++                    reply[2] = kSifCmdRpcEnd;       // +8  command id
++                    reply[3] = request[3];          // +12 opt -- the request record index
++                    reply[4] = request[4];          // +16 rec_id
++                    reply[5] = request[5];          // +20 pkt_addr
++                    reply[6] = request[6];          // +24 rpc_id
++                    reply[7] = request[7];          // +28 client
++                    reply[8] = request[8];          // +32 sid
++                    reply[9] = kFakeServer;         // +36 server (non-null = bound)
++                    reply[10] = kFakeServerBuffer;  // +40 buff
++                    reply[11] = 0u;                 // +44 cbuff
++
++                    if (writeEeRange(rdram, queueHead, reply, sizeof(reply)))
++                    {
++                        RUNTIME_LOG("[sif] rpc bind answered: sid=0x" << std::hex << request[8]
++                                    << " client=0x" << request[7] << " opt=0x" << request[3]
++                                    << " queue=0x" << queueHead << std::dec);
++                    }
++                    else
++                    {
++                        RUNTIME_LOG("[sif] rpc bind: queue write FAILED at EE 0x" << std::hex
++                                    << queueHead << std::dec);
++                    }
 +                }
 +            }
 +        }
