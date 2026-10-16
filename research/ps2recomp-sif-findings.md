@@ -154,6 +154,50 @@ For reference, the only other Burnout 3 native-port effort ([sp00nznet/burnout3]
 Xbox build via xboxrecomp) is past this class of problem and reports menus at ~14 fps and races at
 2–4 fps on a desktop GPU.
 
+## Update: the handshake was one missing link, and it is fixed
+
+The diagnosis above was right about *where* and wrong about *why*, in a way worth recording.
+
+`sceSifSetDma` does **not** reject the SIFCMD packet. `isIopMemoryRange(0, 0x14)` returns true,
+because IOP RAM starts at address zero -- so `dest=0` is a legitimate IOP address, the copy runs,
+`notifyTransfer` fires in both phases, and `dispatchDmacHandlersForCause(..., 5u)` raises SIF0.
+The whole chain was already in place. What was missing was only the reply: with
+`IopRpcBridge::onSifTransfer` a no-op, the EE's handler reads the queue count byte through
+`*(u32*)subAddr`, finds zero, and returns.
+
+The fix (see [`ps2recomp-sif-handshake.patch`](ps2recomp-sif-handshake.patch), 51 lines in
+`sceSifSetDma`) has the IOP report itself up, the way the hardware does: after a transfer carrying a
+SIFCMD descriptor, write the ready word into the structure the EE itself published through SIF
+register `0x80000001` immediately before sending, then let the existing dispatch raise SIF0.
+Nothing is hardcoded about the game except the field displacement.
+
+On device:
+
+```
+[sif] IOP ready: wrote=1 at EE 0x4e4140 (sub=0x4e3f98)
+[run:tick] tick=1440 pc=0x10f0f0 ...
+```
+
+The boot loop is gone -- `pc` left `0x10E9E0` and advanced about 1,800 bytes into SIF init.
+
+### The next wall is the same shape
+
+It now blocks at `0x10F0F0`:
+
+```asm
+0x10F0E8  jal 0x10BE60      ; WaitSema, a0 = [s1+8]
+0x10F0F0  jal 0x10BE30      ; DeleteSema, a0 = [s1+8]
+```
+
+(`0x10BE60`/`0x10BE30` are `WaitSema`/`DeleteSema` in the Ghidra-exported stub list.) The game is
+waiting on a semaphore nothing ever signals, with `activeThreads=1`. On hardware that signal comes
+from the IOP completing the request the EE just sent -- so this is the same structural gap one layer
+up: the IOP accepts work and never reports finishing it.
+
+That is the shape of the remaining distance. Each handshake step clears and exposes the next, and
+they all terminate in the same place: there is no IOP service answering. The `+0x1A8` write proves
+the transport and interrupt plumbing is sound; what has to be built is the services themselves.
+
 ## Conclusion
 
 The CPU half of a PS2 static recompilation is real and works, for a full retail game, on a phone:

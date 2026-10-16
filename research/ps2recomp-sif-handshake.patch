@@ -1,0 +1,62 @@
+diff --git a/ps2xRuntime/src/lib/Kernel/Stubs/SIF.cpp b/ps2xRuntime/src/lib/Kernel/Stubs/SIF.cpp
+index dc975ed..3b649e2 100644
+--- a/ps2xRuntime/src/lib/Kernel/Stubs/SIF.cpp
++++ b/ps2xRuntime/src/lib/Kernel/Stubs/SIF.cpp
+@@ -750,6 +750,57 @@ namespace ps2_stubs
+             return;
+         }
+ 
++        // ---- the IOP's half of the boot handshake ------------------------------------------
++        // Everything around this point already works: the copy above reaches IOP memory (dest==0
++        // is a legitimate IOP address -- its RAM starts at zero -- so the validation does not
++        // reject SIFCMD packets), and the dispatch below already runs the EE's registered SIF0
++        // handler. One link is missing: nothing on the IOP side ever answers, because
++        // IopRpcBridge::onSifTransfer is a deliberate no-op. So the handler reads the queue count
++        // byte through *(u32*)subAddr, finds zero, and returns -- and the game's SIF init spins
++        // forever.
++        //
++        // Report the sub-system as up by writing the ready word into the structure the EE itself
++        // published through SIF register 0x80000001 just before sending. On hardware the IOP makes
++        // this write by DMA, so this is the same effect by the same actor.
++        //
++        // The +0x1A8 displacement is where the SIF library Burnout 3 statically links keeps the
++        // word its init polls: it spins on *(u32*)0x4E4140 with the structure at 0x4E3F98. Checked
++        // against that build only -- another SDK revision may place the field elsewhere.
++        {
++            bool sawSifCmd = false;
++            for (uint32_t i = 0; i < pendingCount; ++i)
++            {
++                if (pending[i].dest == 0u)
++                {
++                    sawSifCmd = true;
++                    break;
++                }
++            }
++
++            uint32_t subAddr = 0u;
++            if (sawSifCmd)
++            {
++                std::lock_guard<std::mutex> lock(g_sifCmdStateMutex);
++                subAddr = g_sifRegs[kSifRegSubAddr];
++            }
++
++            if (sawSifCmd && subAddr != 0u)
++            {
++                constexpr uint32_t kIopReadyFlagOffset = 0x1A8u;
++                constexpr uint32_t kIopReady = 1u;
++                const uint32_t flagAddress = subAddr + kIopReadyFlagOffset;
++                const bool wrote = writeEeRange(rdram, flagAddress, &kIopReady, sizeof(kIopReady));
++                static bool announced = false;
++                if (!announced)
++                {
++                    announced = true;
++                    RUNTIME_LOG("[sif] IOP ready: wrote=" << (wrote ? 1 : 0) << " at EE 0x"
++                                << std::hex << flagAddress << " (sub=0x" << subAddr << ")"
++                                << std::dec);
++                }
++            }
++        }
++
+         ps2_syscalls::dispatchDmacHandlersForCause(rdram, runtime, 5u);
+ 
+         setReturnS32(ctx, static_cast<int32_t>(allocateSifDmaTransferId()));
