@@ -6,7 +6,7 @@ should be there from the disc profile.
 """
 import functools, operator, os, struct, sys, array
 
-REPO = "/home/dreadashes/Downloads/burnout3-music-injector"
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, REPO)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mips
