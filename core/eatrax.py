@@ -31,6 +31,9 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def _fo(va): return SEG_FO + (va - SEG_VA)
 
 # ---- romanization (research/romanize.py) ----
+# romanize.py ships as a data file, so PyInstaller can't see what it imports: name it here or the
+# executables lack it.
+import difflib, functools, glob, json, re, shutil, subprocess, unicodedata  # noqa: F401,E402
 _rz = None
 def _romanizer():
     global _rz
