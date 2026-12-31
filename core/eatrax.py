@@ -32,15 +32,24 @@ def _fo(va): return SEG_FO + (va - SEG_VA)
 
 # ---- romanization (research/romanize.py) ----
 _rz = None
-def romanize(text):
+def _romanizer():
     global _rz
-    if not text:
-        return ""
     if _rz is None:
         p = os.path.join(_ROOT, "research", "romanize.py")
         spec = importlib.util.spec_from_file_location("romanize", p)
         _rz = importlib.util.module_from_spec(spec); spec.loader.exec_module(_rz)
-    return _rz.romanize(text)
+    return _rz
+
+def romanize(text):
+    return _romanizer().romanize(text) if text else ""
+
+def romanize_song(title, artist="", album="", japanese=False):
+    """(title, artist, album) romanized together, so kana in one field settles that the kanji in
+    the others are Japanese and not Chinese."""
+    return _romanizer().romanize_song(title or "", artist or "", album or "", japanese)
+
+def is_japanese(*texts):
+    return _romanizer().is_japanese(*texts)
 
 # ---- RWS helpers ----
 _ENTRY, _SW, _OW = 32, 24, 28

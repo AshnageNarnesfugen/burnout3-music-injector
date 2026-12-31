@@ -13,6 +13,7 @@ from PySide6.QtCore import Qt, QThread
 from PySide6.QtGui import QColor, QIcon
 
 from core.constants import ISO_STRUCTURE, EA_TRAX_SONGS, AUDIO_EXTENSIONS
+from core import eatrax
 from core.audio import probe_metadata
 from ui.resources import _resource_path
 from ui.widgets import ISODropZone, TrackTable
@@ -181,12 +182,6 @@ class MainWindow(QMainWindow):
         self._st_reset_all()
         return w
 
-    def _st_romanizer(self):
-        try:
-            from core import eatrax; return eatrax.romanize
-        except Exception:
-            return lambda x: x
-
     def _st_row_of(self, widget):
         for r in range(self.exp_table.rowCount()):
             if self.exp_table.cellWidget(r, 5) is widget: return r
@@ -213,11 +208,17 @@ class MainWindow(QMainWindow):
             it = QTableWidgetItem(val); it.setFlags(Qt.ItemFlag.ItemIsEnabled); it.setForeground(QColor("#666"))
             self.exp_table.setItem(r, col, it)
 
-    def _st_set_custom(self, r, path):
-        rom = self._st_romanizer()
+    def _st_read_tags(self, path):
+        """(title, artist, album) as tagged, untouched; the file name stands in for a missing title."""
         ti, ar, al = probe_metadata(path)
-        if not ti: ti = os.path.splitext(os.path.basename(path))[0]
-        ti, ar, al = rom(ti), rom(ar), rom(al)
+        return ti or os.path.splitext(os.path.basename(path))[0], ar, al
+
+    def _st_set_custom(self, r, path, tags=None, japanese=False):
+        ti, ar, al = tags or self._st_read_tags(path)
+        try:
+            ti, ar, al = eatrax.romanize_song(ti, ar, al, japanese)
+        except Exception as e:                       # names stay editable by hand; never lose the song
+            print(f"romanize failed for {path}: {e}")
         song = QTableWidgetItem("▶ " + os.path.basename(path))
         song.setFlags(Qt.ItemFlag.ItemIsEnabled); song.setForeground(QColor("#69f0ae"))
         song.setToolTip(path); song.setData(Qt.ItemDataRole.UserRole, path)
@@ -268,12 +269,15 @@ class MainWindow(QMainWindow):
         # "Replace originals" ON  -> fill the 44 default slots from #1, then extend past 44.
         # "Replace originals" OFF -> keep all 44 originals, add everything as extra tracks (45+).
         replace = getattr(self, "chk_replace", None) is None or self.chk_replace.isChecked()
+        # Read every tag first: one song with kana tells that its artist is Japanese, and with that
+        # the kanji-only titles by the same artist are not mistaken for Chinese.
+        tags = {fp: self._st_read_tags(fp) for fp in files}
+        ja_artists = {ar for ti, ar, al in tags.values() if ar and eatrax.is_japanese(ti, ar, al)}
         for fp in files:
             slot = self._st_first_default_slot() if replace else None
-            if slot is not None:
-                self._st_set_custom(slot, fp)
-            else:
-                r = self.exp_table.rowCount(); self._st_insert_row(r); self._st_set_custom(r, fp)
+            if slot is None:
+                slot = self.exp_table.rowCount(); self._st_insert_row(slot)
+            self._st_set_custom(slot, fp, tags[fp], tags[fp][1] in ja_artists)
         self._st_renumber(); self._st_update_count()
 
     def _st_remove_selected(self):

@@ -297,9 +297,8 @@ def build_portable_iso(clean_iso, out_iso, slots, log=print, progress=None, cave
         for g in custom:
             tid, aid, rid = struct.unpack_from("<III", buf, eoff + meta_fo + g * 24 + 8)  # title, album, artist ids
             s = slots[g]
-            overrides[tid] = ee.romanize(s.get("title", ""))
-            overrides[aid] = ee.romanize(s.get("album", ""))
-            overrides[rid] = ee.romanize(s.get("artist", ""))
+            overrides[tid], overrides[rid], overrides[aid] = ee.romanize_song(
+                s.get("title", ""), s.get("artist", ""), s.get("album", ""))
         for gpath in prof["globalus"]:
             grec, glba, gsz = find_record(buf, gpath)
             orig_glob = bytes(buf[glba * 2048:glba * 2048 + gsz])
@@ -317,7 +316,8 @@ def build_portable_iso(clean_iso, out_iso, slots, log=print, progress=None, cave
         strings = []
         for g in custom:
             s = slots[g]
-            strings += [ee.romanize(s.get("title", "")), ee.romanize(s.get("album", "")), ee.romanize(s.get("artist", ""))]
+            title, artist, album = ee.romanize_song(s.get("title", ""), s.get("artist", ""), s.get("album", ""))
+            strings += [title, album, artist]
         base_id = None
         for gpath in prof["globalus"]:
             grec, glba, gsz = find_record(buf, gpath)
