@@ -116,6 +116,7 @@ Custom names (Title / Album / Artist) are written into `DATA/GLOBALUS.BIN` insid
 
 - **No length limit** — the tool **extends the string-pointer table in place** (new entries right after the original table, with the few displaced strings moved to the file end and repointed), so the old fixed-size slots (and their truncation) are gone. Names can be any length.
 - **Encoding**: UTF-16LE. Latin characters render perfectly. The NTSC-U font has **no CJK glyphs**, so Japanese/Chinese/Korean titles are **auto-romanized** (ICU `Any-Latin; Latin-ASCII` + pykakasi for Japanese) to readable Latin/romaji instead of showing as squares.
+- **Japanese vs Chinese**: kanji alone don't tell them apart, so title, artist and album are looked at together (and, when adding several songs, the artist's other songs): 傍観 by 凛として時雨 is "Boukan", not "bang guan". Loanwords and official spellings (テレキャスター → Telecaster) come from [`research/romanize_words.json`](research/romanize_words.json) — add your own there. Every name can still be edited in the SOUNDTRACK table before building.
 
 ## 🔬 Technical Notes
 

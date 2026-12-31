@@ -1,0 +1,38 @@
+{
+  "_help": "Words the romanizer gets wrong. 'phrases': fixed replacements anywhere in the text (names, official spellings, bad kanji readings); 'katakana': loanwords, used only when a whole katakana run can be split into them. Edit freely; longest match wins.",
+  "phrases": {
+    "凛として時雨": "Ling tosite sigure",
+    "鮮やか": "Azayaka",
+    "ハカイヨノユメ": "Hakaiyo no Yume",
+    "キミトオク": "Kimitooku",
+    "クジャクジャノマアムアイア": "KujaKuja No Maamu Aia",
+    "狐独の才望": "Kodoku no Saibou",
+    "セルジオ越後": "Sergio Echigo",
+    "誰我為": "Tagatame",
+    "竜巻いて鮮脳": "Tatsumaite Sennou"
+  },
+  "katakana": {
+    "アイドル": "Idol", "アコースティック": "Acoustic", "アナザー": "Another", "アニメ": "Anime",
+    "アルバム": "Album", "アルペジオ": "Arpeggio", "アレンジ": "Arrange", "アンコール": "Encore",
+    "イエロー": "Yellow", "インストゥルメンタル": "Instrumental", "インフィクション": "In Fiction",
+    "ウイルス": "Virus", "エゴ": "Ego", "エンジェル": "Angel", "エンド": "End", "オーケストラ": "Orchestra",
+    "オープニング": "Opening", "オリジナル": "Original", "カラー": "Color", "カラオケ": "Karaoke",
+    "ガール": "Girl", "ギター": "Guitar", "クラブ": "Club", "クリスマス": "Christmas", "ゲーム": "Game",
+    "コンプレックス": "Complex", "サイレント": "Silent", "サウンド": "Sound", "サマー": "Summer",
+    "シークレット": "Secret", "シャンディ": "Shandy", "シンデレラ": "Cinderella", "ジェット": "Jet",
+    "スーパー": "Super", "スター": "Star", "スタイル": "Style", "ステージ": "Stage", "ストーリー": "Story",
+    "スピード": "Speed", "スペシャル": "Special", "セカンド": "Second", "センセーション": "Sensation",
+    "ゼロ": "Zero", "ソング": "Song", "タイム": "Time", "ターボ": "Turbo", "ターボチャージャー": "Turbocharger",
+    "ダーク": "Dark", "ダンサー": "Dancer", "ダンス": "Dance", "テーマ": "Theme", "テレキャスター": "Telecaster",
+    "デビル": "Devil", "トルネード": "Tornado", "ドライブ": "Drive", "ドラマ": "Drama", "ドリーム": "Dream",
+    "ナイト": "Night", "ノイズ": "Noise", "ハート": "Heart", "バージョン": "Version", "バンド": "Band",
+    "パーティー": "Party", "パレード": "Parade", "ヒーロー": "Hero", "ビート": "Beat", "ピアノ": "Piano",
+    "ファースト": "First", "ファイナル": "Final", "フェイク": "Fake", "フライト": "Flight", "ブラック": "Black",
+    "ブルー": "Blue", "プラネット": "Planet", "ベース": "Bass", "ホワイト": "White", "ポップ": "Pop",
+    "マジック": "Magic", "ミステリー": "Mystery", "ミックス": "Mix", "ミュージック": "Music", "ミラー": "Mirror",
+    "ムーン": "Moon", "メドレー": "Medley", "メモリー": "Memory", "メロディー": "Melody", "モーション": "Motion",
+    "モンスター": "Monster", "ライブ": "Live", "ライト": "Light", "ラスト": "Last", "ラブ": "Love",
+    "リズム": "Rhythm", "リミックス": "Remix", "レーザー": "Laser", "レイン": "Rain", "レッド": "Red",
+    "レボリューション": "Revolution", "ロック": "Rock", "ロボット": "Robot", "ワールド": "World", "ワルツ": "Waltz"
+  }
+}
